@@ -8,6 +8,7 @@
 
 #include <errno.h>
 #include <zephyr/device.h>
+#include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
@@ -20,6 +21,8 @@
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
 #define TURBO_REPEAT_MS 333
+#define TURBO_POSITIONS                                                                            \
+    (DT_PROP(DT_NODELABEL(default_transform), rows) * DT_PROP(DT_NODELABEL(default_transform), columns))
 
 struct turbo_state {
     struct k_timer timer;
@@ -27,7 +30,7 @@ struct turbo_state {
     bool active;
 };
 
-static struct turbo_state turbo_states[ZMK_KEYMAP_LEN];
+static struct turbo_state turbo_states[TURBO_POSITIONS];
 static bool timers_initialized;
 
 static void turbo_timer_handler(struct k_timer *timer) {
@@ -43,7 +46,7 @@ static void turbo_timer_handler(struct k_timer *timer) {
 }
 
 static void init_timers(void) {
-    for (size_t idx = 0; idx < ZMK_KEYMAP_LEN; idx++) {
+    for (size_t idx = 0; idx < TURBO_POSITIONS; idx++) {
         k_timer_init(&turbo_states[idx].timer, turbo_timer_handler, NULL);
         k_timer_user_data_set(&turbo_states[idx].timer, &turbo_states[idx]);
         turbo_states[idx].active = false;
@@ -64,7 +67,7 @@ static int behavior_turbo_init(const struct device *dev) {
 
 static int on_keymap_binding_pressed(struct zmk_behavior_binding *binding,
                                      struct zmk_behavior_binding_event event) {
-    if (event.position >= ZMK_KEYMAP_LEN) {
+    if (event.position >= TURBO_POSITIONS) {
         return -EINVAL;
     }
 
@@ -88,7 +91,7 @@ static int on_keymap_binding_released(struct zmk_behavior_binding *binding,
                                       struct zmk_behavior_binding_event event) {
     ARG_UNUSED(binding);
 
-    if (event.position >= ZMK_KEYMAP_LEN) {
+    if (event.position >= TURBO_POSITIONS) {
         return -EINVAL;
     }
 
