@@ -11,6 +11,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/random/random.h>
 
 #include <drivers/behavior.h>
 #include <zmk/behavior.h>
@@ -22,6 +23,8 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
 #define TURBO_REPEAT_MS 333
 #define TURBO_TAP_MS 20
+#define TURBO_REPEAT_JITTER_MS 50
+#define TURBO_TAP_JITTER_MS 8
 #define TURBO_POSITIONS                                                                            \
     (DT_PROP(DT_NODELABEL(default_transform), rows) * DT_PROP(DT_NODELABEL(default_transform), columns))
 
@@ -34,6 +37,18 @@ struct turbo_state {
 
 static struct turbo_state turbo_states[TURBO_POSITIONS];
 static bool timers_initialized;
+
+static uint32_t jitter_ms(uint32_t base_ms, uint32_t jitter_ms) {
+    if (jitter_ms == 0) {
+        return base_ms;
+    }
+
+    uint32_t span = (jitter_ms * 2U) + 1U;
+    int32_t delta = (int32_t)(sys_rand32_get() % span) - (int32_t)jitter_ms;
+    int32_t value = (int32_t)base_ms + delta;
+
+    return (uint32_t)(value < 1 ? 1 : value);
+}
 
 static void turbo_release_handler(struct k_work *work) {
     struct k_work_delayable *delayable = k_work_delayable_from_work(work);
@@ -55,7 +70,10 @@ static void turbo_timer_handler(struct k_timer *timer) {
 
     int64_t timestamp = k_uptime_get();
     raise_zmk_keycode_state_changed_from_encoded(state->keycode, true, timestamp);
-    k_work_reschedule(&state->release_work, K_MSEC(TURBO_TAP_MS));
+    k_work_reschedule(&state->release_work,
+                      K_MSEC(jitter_ms(TURBO_TAP_MS, TURBO_TAP_JITTER_MS)));
+    k_timer_start(&state->timer, K_MSEC(jitter_ms(TURBO_REPEAT_MS, TURBO_REPEAT_JITTER_MS)),
+                  K_NO_WAIT);
 }
 
 static void init_timers(void) {
@@ -96,7 +114,8 @@ static int on_keymap_binding_pressed(struct zmk_behavior_binding *binding,
     raise_zmk_keycode_state_changed_from_encoded(state->keycode, true, timestamp);
     k_work_reschedule(&state->release_work, K_MSEC(TURBO_TAP_MS));
 
-    k_timer_start(&state->timer, K_MSEC(TURBO_REPEAT_MS), K_MSEC(TURBO_REPEAT_MS));
+    k_timer_start(&state->timer, K_MSEC(jitter_ms(TURBO_REPEAT_MS, TURBO_REPEAT_JITTER_MS)),
+                  K_NO_WAIT);
 
     return ZMK_BEHAVIOR_OPAQUE;
 }
